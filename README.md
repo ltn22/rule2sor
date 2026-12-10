@@ -1,8 +1,16 @@
 # rule2sor
 
 Convert [OpenSCHC](https://github.com/ltn22/openschc) JSON rule files into
-`.sor2` files (the Set of Rules serialized in CORECONF/CBOR, following the
-ietf-schc@2026-11-14 YANG data model).
+`.sor3` files (the Set of Rules serialized in CORECONF/CBOR, following the
+ietf-schc@2026-12-09 YANG data model).
+
+The extension gives the format of the file:
+
+| Extension | Data model | Compression entries | Fragmentation parameters |
+|-----------|------------|---------------------|--------------------------|
+| `.sor`  | ietf-schc@2026-05-07 | `entry` | leaves of the rule |
+| `.sor2` | ietf-schc@2026-11-14, 2026-11-16 | `entry-universal` | `fragmentation` container |
+| `.sor3` | ietf-schc@2026-12-09 | `entry-universal` | leaves of the rule, as in RFC 9363 |
 
 ## Usage with uvx
 
@@ -10,44 +18,46 @@ ietf-schc@2026-11-14 YANG data model).
 
 Or after installation (`pip install git+https://github.com/ltn22/rule2sor`):
 
-    rule2sor <rule-file.json> [-s <sid-file>]... [-o <output.sor2>] [-q]
+    rule2sor <rule-file.json> [-s <sid-file>]... [-o <output.sor3>] [-q]
 
-By default the output file has the same name as the input with the `.sor2`
-extension, and the SID file is the bundled `ietf-schc@2026-11-16.sid`.
+By default the output file has the same name as the input with the `.sor3`
+extension, and the SID file is the bundled `ietf-schc@2026-12-09.sid`. With
+`-s ietf-schc@2026-11-16.sid` a `.sor2` file is generated.
 `-s` can be repeated to load several SID files (the bundled one is then not
 loaded unless given explicitly).
 The rules are displayed as tables; `--full` also prints the CORECONF (CBOR hex and
 diagnostic notation) and the RESTCONF JSON, and with `-q` only the final message is printed.
 
-If you pass a `.sor2` file instead of a JSON file, `rule2sor` displays its rules
+If you pass a `.sor3` (or `.sor2`, `.sor`) file instead of a JSON file, `rule2sor` displays its rules
 as the same compact ASCII tables as when the rules are read from a JSON file
 (RuleID, action with its arguments, one line per field, fragmentation parameters).
 With `--full` the CORECONF (CBOR hex and diagnostic notation) and the decoded RESTCONF
 JSON are printed after the tables, with `-q` only the detected data model is printed:
 
-    rule2sor <file.sor2> [-s <sid-file>] [--full] [-q]
+    rule2sor <file.sor3> [-s <sid-file>] [--full] [-q]
 
-The `.sor2` file only stores the fragmentation parameters needed by the rules (mode,
+The file only stores the fragmentation parameters needed by the rules (mode,
 direction, sizes, RCS algorithm): the tile size, the ACK behavior, the maximum
 number of retries and the timeout are displayed as absent (`-`) when they are not
 in the file.
 
 The data model of the file is detected: the file is checked against each bundled
-SID file (`ietf-schc@2026-05-07.sid`, `ietf-schc@2026-11-14.sid`, `ietf-schc@2026-11-16.sid`), and the model is
+SID file (`ietf-schc@2026-05-07.sid`, `ietf-schc@2026-11-14.sid`, `ietf-schc@2026-11-16.sid`,
+`ietf-schc@2026-12-09.sid`), and the model is
 the one for which every key is a child of its parent node and every value matches
-the type of its leaf. The file is displayed with the SID file of this model.
+the type of its leaf (the newest one when several match, e.g. a file without
+fragmentation rules is the same in 2026-11-16 and 2026-12-09). The file is
+displayed with the SID file of this model.
 
-Old `.sor` files, generated with the ietf-schc@2026-05-07 data model (`entry`
-list, fragmentation parameters directly in the rule), can be converted to the
-ietf-schc@2026-11-16 model. `rule2sor` asks before converting, or converts
-directly with `-c` (`-o` gives the output file, by default the same name with
-the `.sor2` extension):
+Old `.sor` and `.sor2` files can be converted to the ietf-schc@2026-12-09
+model. `rule2sor` asks before converting, or converts directly with `-c` (`-o`
+gives the output file, by default the same name with the `.sor3` extension):
 
     rule2sor meteo.sor -c
-    # -> meteo.sor2
+    # -> meteo.sor3
 
 The conversion renames `entry` to `entry-universal`, moves the fragmentation
-parameters in the `fragmentation` container, and replaces the removed identities
+parameters out of the `fragmentation` container, and replaces the removed identities
 (`fid-icmpv6-payload` by `fid-payload`, `fid-coap-option-oscore-flags-flags` by
 `fid-coap-option-oscore-flags-flagbits`). The nodes without equivalent in the new
 model (`bitmap-format`, `last-bitmap-compression`) are dropped with a warning.
@@ -55,10 +65,10 @@ model (`bitmap-format`, `last-bitmap-compression`) are dropped with a warning.
 Example:
 
     rule2sor atmos41.json
-    # -> atmos41.sor2
+    # -> atmos41.sor3
 
-    rule2sor atmos41.sor2
-    # displays the content of atmos41.sor2
+    rule2sor atmos41.sor3
+    # displays the content of atmos41.sor3
 
 ## What it does
 
@@ -74,7 +84,8 @@ This is an extraction of the minimal code from OpenSCHC:
     CORECONF/CBOR using the SID values.
 - `gen_parameters.py` — constants, `YANG_ID` mapping (simplified to a direct
   name-to-YANG-identifier mapping) and `adapt_value()`.
-- `ietf-schc@2026-11-16.sid` — default SID file (adds the `action-management` identity to 2026-11-14).
+- `ietf-schc@2026-12-09.sid` — default SID file (fragmentation parameters back in the rule,
+  same SIDs as 2026-11-16 without the `fragmentation` container).
 
 ## JSON rule format
 
@@ -90,7 +101,7 @@ are written `coap.option(11)` or `UO(coap, 11)`. See `meteo.json` for an example
 A rule is described with one of the keys `Compression`, `Management`, `Fragmentation` or
 `NoCompression`. `Management` has the same list of Field Descriptions as `Compression`, for
 the rules of the management stack (ietf-schc-mgmt): the rule is written with the nature
-`nature-management` instead of `nature-compression` in the `.sor2` file, and the tables show
+`nature-management` instead of `nature-compression` in the `.sor3` file, and the tables show
 `Nature: management`. `Action` can be given on the rules which have a list of Field
 Descriptions.
 

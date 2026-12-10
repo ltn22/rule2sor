@@ -67,7 +67,7 @@ FID, FL, DI, MO and CDA values can be written with two syntaxes, which can be mi
 * the old OpenSCHC syntax described below (e.g. "IPV6.VER", "var", "DW", "compute-length"),
   converted through ``YANG_ID``. Old FID, DI, MO and CDA names are matched case-insensitively.
 
-Both syntaxes give the same .sor2 file.
+Both syntaxes give the same .sor3 file.
 
 * **FID**: a string identifying the field of the protocol header that is being compressed. The value of this string is the one returned by the protocol analyzer when encountering said field. E.g. "ipv6-version" or "IPV6.VER". A universal option is written ``<space>.option(N)`` or ``UO(<space>, N)``, e.g. "coap.option(11)" or "UO(coap, 11)" for Uri-Path: ``<space>`` gives the identity ``space-id-<space>`` and N the universal-value.
 * **FL**: if the value is a number, that value expresses the length of the field, in bits. If the \
@@ -274,7 +274,7 @@ The set of rules itself expands as shown below::
     ]
 
 This module (`gen_rulemanager.py`) is a trimmed extraction of OpenSCHC's RuleManager, keeping only
-what is needed to convert a JSON rule file into a `.sor2` CORECONF/CBOR file:
+what is needed to convert a JSON rule file into a `.sor3` (or `.sor2`) CORECONF/CBOR file:
 
 * **Add**: as described above, loads and validates a rule or a whole context into memory.
 * **Print**: displays the in-memory context/rules as ASCII tables.
@@ -282,7 +282,8 @@ what is needed to convert a JSON rule file into a `.sor2` CORECONF/CBOR file:
 * **add_sid_file** / **sid_search_for**: load a SID file (several can be loaded, before ``Add``)
   and resolve a YANG identifier or data-node name to its SID.
 * **to_coreconf**: serializes the context for one device as CORECONF/CBOR, using the SID file
-  loaded with `add_sid_file`, producing the `.sor2` file.
+  loaded with `add_sid_file`, producing the `.sor3` file
+  (`.sor2` with an ietf-schc@2026-11-14 or 2026-11-16 SID file).
 
 The rule-lookup and fragmentation/reassembly logic of the original OpenSCHC RuleManager
 (`Remove`, `FindRuleFromPacket`, `FindFragmentationRule`, `FindRuleFromID`, ...) is out of scope
@@ -1254,17 +1255,21 @@ class RuleManager:
             tv_array = self.cbor_header(0b100_00000, nb_value) + tv_array
             return tv_array
  
-        # ietf-schc@2026-11-14: compression entries are in the 'entry-universal' list
-        # and fragmentation parameters in the 'fragmentation' container of the rule.
+        # ietf-schc@2026-11-14 and later: compression entries are in the 'entry-universal'
+        # list. The fragmentation parameters are leaves of the rule (ietf-schc@2026-12-09,
+        # as in RFC 9363), or of a 'fragmentation' container of the rule (ietf-schc@2026-11-14
+        # and 2026-11-16).
         ENTRY = "/ietf-schc:schc/rule/entry-universal"
         FRAG = "/ietf-schc:schc/rule/fragmentation"
 
         module_sid = self.sid_search_for(name="/ietf-schc:schc", space="data")
         rule_sid = self.sid_search_for(name="/ietf-schc:schc/rule", space="data")
-        for path in [ENTRY, FRAG]:
-            if self.sid_search_for(name=path, space="data") is None:
-                raise ValueError("{} not found in the SID files, an ietf-schc@2026-11-14 "
-                                 "(or later) SID file is required".format(path))
+        if self.sid_search_for(name=ENTRY, space="data") is None:
+            raise ValueError("{} not found in the SID files, an ietf-schc@2026-11-14 "
+                             "(or later) SID file is required".format(ENTRY))
+        frag_container = self.sid_search_for(name=FRAG, space="data") is not None
+        if not frag_container:
+            FRAG = "/ietf-schc:schc/rule"
 
 
         for dev in self._ctxt:
@@ -1468,15 +1473,18 @@ class RuleManager:
                                                            space="identity"))
                         nb_elm += 1
 
-                    rule_content = self.cbor_header(0b101_00000, 4) + \
+                    if frag_container:
+                        rule_content = cbor.dumps(frag_sid - rule_sid) +\
+                            self.cbor_header(0b101_00000, nb_elm) + rule_content
+                        nb_elm = 1
+                    rule_content = self.cbor_header(0b101_00000, 3 + nb_elm) + \
                         cbor.dumps(self.sid_search_for(name="/ietf-schc:schc/rule/rule-id-value", space="data") - rule_sid) +\
                         cbor.dumps(rule[T_RULEID]) +\
                         cbor.dumps(self.sid_search_for(name="/ietf-schc:schc/rule/rule-id-length", space="data") - rule_sid) +\
                         cbor.dumps(rule[T_RULEIDLENGTH]) +\
                         cbor.dumps(self.sid_search_for(name="/ietf-schc:schc/rule/rule-nature", space="data") - rule_sid) +\
                         cbor.dumps(self.sid_search_for(name= "nature-fragmentation", space="identity")) +\
-                        cbor.dumps(frag_sid - rule_sid) +\
-                        self.cbor_header(0b101_00000, nb_elm) + rule_content
+                        rule_content
 
                 elif T_NO_COMP in rule:
                     rule_content = rule_content = self.cbor_header(0b101_00000, 3) +\

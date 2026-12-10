@@ -1,6 +1,12 @@
 """
-Detection of the ietf-schc data model of a CORECONF/CBOR file, and conversion of
-.sor files (ietf-schc@2026-05-07) into .sor2 files (ietf-schc@2026-11-14).
+Detection of the ietf-schc data model of a CORECONF/CBOR file, and conversion
+between the three formats of the Set of Rules:
+
+* .sor files (ietf-schc@2026-05-07): 'entry' list, fragmentation leaves in the rule;
+* .sor2 files (ietf-schc@2026-11-14 and 2026-11-16): 'entry-universal' list,
+  fragmentation leaves in a 'fragmentation' container of the rule;
+* .sor3 files (ietf-schc@2026-12-09): 'entry-universal' list, fragmentation
+  leaves in the rule again, as in RFC 9363.
 
 Detection
 ---------
@@ -26,10 +32,10 @@ Conversion
 
 The file is decoded into a tree of data node and identity names with the old SID
 file, the paths are renamed (``rule/entry`` -> ``rule/entry-universal``, fragmentation
-leaves moved in the ``rule/fragmentation`` container), the removed identities replaced
-by their new names, and the tree is encoded again with the new SID file. The order of
-the nodes is kept, so a converted file is identical to the file generated from the
-JSON rules.
+leaves moved in or out of the ``rule/fragmentation`` container), the removed identities
+replaced by their new names, and the tree is encoded again with the new SID file. The
+order of the nodes is kept, so a converted file is identical to the file generated
+from the JSON rules.
 """
 
 import json
@@ -40,6 +46,7 @@ import cbor2
 PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 RULE = "/ietf-schc:schc/rule"
+FRAG = RULE + "/fragmentation"
 
 # identities removed in ietf-schc@2026-11-14, with their replacement
 IDENTITY_RENAMES = {
@@ -239,12 +246,14 @@ def detect(ycbor, sid_paths=None):
 
 
 def _new_path(path, new):
-    """Path of an ietf-schc@2026-05-07 data node in ietf-schc@2026-11-14."""
+    """Path of a data node of the old model in the new model, or None."""
     candidates = [path]
     if path == RULE + "/entry" or path.startswith(RULE + "/entry/"):
         candidates.append(RULE + "/entry-universal" + path[len(RULE + "/entry"):])
-    elif path.startswith(RULE + "/"):
-        candidates.append(RULE + "/fragmentation/" + path[len(RULE + "/"):])
+    elif path.startswith(FRAG + "/"):     # container removed (2026-12-09)
+        candidates.append(RULE + "/" + path[len(FRAG + "/"):])
+    elif path.startswith(RULE + "/"):     # container added (2026-11-14)
+        candidates.append(FRAG + "/" + path[len(RULE + "/"):])
     for p in candidates:
         if p in new.data:
             return p
@@ -277,11 +286,20 @@ def convert(ycbor, old_sid_path, new_sid_path):
             return [enc_value(e, path) for e in v]
         return enc_leaf(path, v)
 
+    def _flatten(nmap):
+        """Items of a map, with the children of a container removed in the new
+        model (rule/fragmentation) in place of the container."""
+        for old_path, v in nmap:
+            if old_path == FRAG and FRAG not in new.data and isinstance(v, NMap):
+                yield from v
+            else:
+                yield old_path, v
+
     def enc_map(nmap, new_parent):
         parent_sid = new.data[new_parent] if new_parent else 0
         out = {}
         containers = {}  # new intermediate container -> NMap of its children
-        for old_path, v in nmap:
+        for old_path, v in _flatten(nmap):
             np = _new_path(old_path, new)
             if np is None:
                 warnings.append("{}: no equivalent in {}, dropped".format(old_path, new.name))

@@ -1,5 +1,5 @@
 """
-Compact display of a .sor2 file as the ASCII tables of RuleManager.Print().
+Compact display of a .sor2 or .sor3 file as the ASCII tables of RuleManager.Print().
 
 The CORECONF object is decoded to its RESTCONF JSON form (pycoreconf), then converted
 to the internal rule structure which RuleManager.Print() displays, the same display
@@ -69,8 +69,9 @@ def _entry(entry):
 
 
 def _fragmentation(rule):
-    """Internal form of the 'fragmentation' container of a rule."""
-    frag = rule["fragmentation"]
+    """Internal form of the fragmentation parameters of a rule: leaves of the rule
+    (ietf-schc@2026-12-09), or of its 'fragmentation' container (2026-11-14/16)."""
+    frag = rule.get("fragmentation", rule)
 
     def by_identity(table, identity):
         identity = _name(identity)
@@ -85,7 +86,7 @@ def _fragmentation(rule):
         T_FRAG_W_SIZE: frag.get("w-size", 0),
         T_FRAG_FCN: frag.get("fcn-size", 0),
         T_FRAG_MIC: by_identity(YANG_ID, frag.get("rcs-algorithm", "-")),
-        T_FRAG_ACK_BEHAVIOR: "-",  # not stored in the .sor2 file when absent
+        T_FRAG_ACK_BEHAVIOR: "-",  # not stored in the file when absent
         T_FRAG_MAX_RETRY: frag.get("max-ack-requests", "-"),
         T_FRAG_TIMEOUT: "-",
     }

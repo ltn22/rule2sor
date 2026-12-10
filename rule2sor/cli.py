@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """
-rule2sor: convert an OpenSCHC JSON rule file into a .sor2 file
-(CORECONF/CBOR representation of the Set of Rules).
+rule2sor: convert an OpenSCHC JSON rule file into a .sor3 file
+(CORECONF/CBOR representation of the Set of Rules, ietf-schc@2026-12-09).
 
 Usage:
-    rule2sor <rule-file.json> [-s <sid-file>]... [-o <output.sor2>] [-q]
+    rule2sor <rule-file.json> [-s <sid-file>]... [-o <output.sor3>] [-q]
+
+The extension gives the format: .sor (ietf-schc@2026-05-07), .sor2
+(ietf-schc@2026-11-14 and 2026-11-16, fragmentation container) and .sor3
+(ietf-schc@2026-12-09, fragmentation leaves in the rule as in RFC 9363).
 
 The SID files are loaded first, so that the rules can use the YANG identities
 they define. The rules are validated and completed by RuleManager.Add(), then
@@ -25,7 +29,15 @@ from .sor_convert import detect, convert, extension_sid_files
 from .sor_print import print_rules
 
 DEFAULT_SID_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "ietf-schc@2026-11-16.sid")
+                                "ietf-schc@2026-12-09.sid")
+
+SOR_EXTENSIONS = (".sor", ".sor2", ".sor3")
+
+def extension(sid_path):
+    """Extension of a file of the data model of the SID file: .sor3 if the fragmentation
+    leaves are in the rule, .sor2 if they are in a 'fragmentation' container."""
+    with open(sid_path) as f:
+        return ".sor2" if '"/ietf-schc:schc/rule/fragmentation"' in f.read() else ".sor3"
 
 def dump(ycbor, sid_files):
     print("CBOR (hex):", binascii.hexlify(ycbor).decode())
@@ -36,7 +48,7 @@ def dump(ycbor, sid_files):
     print(json.dumps(model.decode(ycbor, as_rfc7951=True), indent=2))
 
 def show_sor(args, user_sid):
-    """Display a .sor/.sor2 file. The data model is detected by checking the file
+    """Display a .sor/.sor2/.sor3 file. The data model is detected by checking the file
     against each bundled SID file; a file of an older model can be converted."""
     if not os.path.exists(args.rule_file):
         print(f"Error: file not found: {args.rule_file}", file=sys.stderr)
@@ -74,7 +86,7 @@ def show_sor(args, user_sid):
 
     output = args.output
     if output is None:
-        output = os.path.splitext(args.rule_file)[0] + ".sor2"
+        output = os.path.splitext(args.rule_file)[0] + extension(newest.path)
     if not args.convert:
         if not sys.stdin.isatty():
             print("This file uses an older data model, use -c to convert it to {} ({}).".format(
@@ -98,32 +110,33 @@ def show_sor(args, user_sid):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Convert OpenSCHC JSON rules to a CORECONF/CBOR .sor2 file, or display a .sor2 file\n"
-                    "(a .sor file of an older data model can be converted to .sor2)")
-    parser.add_argument("rule_file", help="JSON file describing the set of rules, or .sor2/.sor file to display")
+        description="Convert OpenSCHC JSON rules to a CORECONF/CBOR .sor3 file, or display a .sor3 file\n"
+                    "(a .sor or .sor2 file of an older data model can be converted to .sor3)")
+    parser.add_argument("rule_file", help="JSON file describing the set of rules, or .sor3/.sor2/.sor file to display")
     parser.add_argument("-s", "--sid", action="append",
                         help="SID file, can be repeated (default: {})".format(DEFAULT_SID_FILE))
     parser.add_argument("-o", "--output",
-                        help="output .sor2 file (default: rule file with .sor2 extension)")
+                        help="output file (default: rule file with the .sor3 extension, .sor2 with an "
+                             "ietf-schc@2026-11-14 or 2026-11-16 SID file)")
     parser.add_argument("-q", "--quiet", action="store_true",
                         help="do not print the rules")
     parser.add_argument("--full", "-v", "--verbose", dest="full", action="store_true",
                         help="also print the CORECONF (CBOR hex and diagnostic notation) and the "
                              "RESTCONF JSON of the rules, after the tables")
     parser.add_argument("-c", "--convert", action="store_true",
-                        help="convert a .sor file of an older data model to .sor2 without asking")
+                        help="convert a .sor or .sor2 file of an older data model to .sor3 without asking")
     args = parser.parse_args()
     user_sid = args.sid
     if args.sid is None:
         args.sid = [DEFAULT_SID_FILE] + extension_sid_files()
 
-    if args.rule_file.lower().endswith((".sor", ".sor2")):
+    if args.rule_file.lower().endswith(SOR_EXTENSIONS):
         return show_sor(args, user_sid)
 
     output = args.output
     if output is None:
         base, _ = os.path.splitext(args.rule_file)
-        output = base + ".sor2"
+        output = base + extension(args.sid[0])
 
     rm = RuleManager()
     for sid in args.sid:
