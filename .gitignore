@@ -6,3 +6,4 @@ dist/
 *.egg-info/
 *.sor
 *.sor2
+.env
