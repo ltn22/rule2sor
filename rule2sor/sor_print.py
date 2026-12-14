@@ -21,9 +21,11 @@ def _name(identity):
 
 
 def _values(items):
-    """Values (bytes) of a CORECONF list of {index, value}, in index order."""
+    """Values (bytes) of a CORECONF list of {index, value}, in index order. An item
+    with an index only ("TV": null) has no value."""
     return [base64.b64decode(item["value"])
-            for item in sorted(items, key=lambda item: item["index"])]
+            for item in sorted(items, key=lambda item: item["index"])
+            if "value" in item]
 
 
 def _argument(value):
@@ -61,10 +63,12 @@ def _entry(entry):
         e[T_MO_VAL] = int.from_bytes(_values(entry["matching-operator-value"])[0], "big")
 
     values = _values(entry.get("target-value", []))
-    if e[T_MO] == YANG_ID[T_MO_MMAP]:
+    if not values:
+        e[T_TV] = None
+    elif e[T_MO] == YANG_ID[T_MO_MMAP]:
         e[T_TV] = values
     else:
-        e[T_TV] = values[0] if values else None
+        e[T_TV] = values[0]
     return e
 
 

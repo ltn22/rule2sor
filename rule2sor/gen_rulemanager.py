@@ -86,7 +86,7 @@ value is a string, it designates a function that can compute the field length, o
     * *down* or *DW*: only to downlink messages (i.e. from network to device)
     * *bidirectional* or *BI*: to both directions (default)
 
-* **TV**: specifies the Target Value. The value is a number, a string or an array of these types. The "TV" key can be omitted or its value set to null if there is no value to check, for instance together with the "ignore" MO. If the Target Value is an array, then the value null among the array elements indicates that \
+* **TV**: specifies the Target Value. The value is a number, a string or an array of these types. The "TV" key can be omitted or its value set to null if there is no value to check, for instance together with the "ignore" MO. An omitted key produces no Target Value in the CORECONF representation, while an explicit null produces a single entry of index 0 without a value, which satisfies the model where a Target Value is required (e.g. "not-sent" on a payload, or a value provided later). If the Target Value is an array, then the value null among the array elements indicates that \
 the Field Descriptor matches the case where the field is not present in the header being compressed.
 * **MO**: specifies the Matching Operator. With the YANG syntax, any mo-* identity (e.g. rule-match). The old names are:
 
@@ -867,6 +867,7 @@ class RuleManager:
                         entry[T_TV] = adapt_value(r[T_TV], entry[T_FL], FID)
                 else:
                     entry[T_TV] = None
+                entry["TV_NULL"] = T_TV in r and r[T_TV] is None
 
             else:
                 entry[T_TV] = []
@@ -1369,6 +1370,13 @@ class RuleManager:
                             entry_cbor += \
                             cbor.dumps(self.sid_search_for(name=ENTRY+"/target-value", space="data") - entry_sid) + \
                             tv_cbor
+                            nb_elm += 1
+                        elif e.get("TV_NULL"):
+                            # "TV": null, a hole: one entry of index 0, without value
+                            tv_sid = self.sid_search_for(name=ENTRY+"/target-value", space="data")
+                            index_sid = self.sid_search_for(name=ENTRY+"/target-value/index", space="data")
+                            entry_cbor += cbor.dumps(tv_sid - entry_sid) + \
+                                self.cbor_header(0b100_00000, 1) + cbor.dumps({index_sid - tv_sid: 0})
                             nb_elm += 1
 
                         entry_cbor = self.cbor_header (0b101_00000, nb_elm) + entry_cbor # header MAP and size
